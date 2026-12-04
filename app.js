@@ -516,19 +516,8 @@
 
   function irPaso(n) {
     const r = estado.actual;
+    // Navegación libre entre los pasos 1 a 5: ningún campo es obligatorio.
     if (!r || n < 1 || n > 5) return;
-    if (n > r.paso) {
-      for (let k = r.paso; k < n; k++) {
-        const e = validarPaso(k, r);
-        if (Object.keys(e).length) {
-          estado.errores = e;
-          if (k !== r.paso) { r.paso = k; history.replaceState(null, '', `#/ids/${r.client_id}/${k}`); }
-          renderWizard({ mantenerScroll: k === r.paso });
-          irAlPrimerError(e);
-          return;
-        }
-      }
-    }
     estado.errores = {};
     r.paso = n;
     guardarAhora();
@@ -548,24 +537,24 @@
       `<span class="chip-sel"><span>${esc(c.nombre)}</span><button type="button" data-accion="quitar-colab" data-i="${i}" aria-label="Quitar ${esc(c.nombre)}">${ICON.x}</button></span>`).join('');
     return `
       <div class="tarjeta">
-        ${campoLista('zona', 'Zona / Delegación', P.ZONA, d.zona, true)}
-        ${campoInput('fecha_hora', 'Fecha y hora', 'datetime-local', d.fecha_hora, true)}
+        ${campoLista('zona', 'Zona / Delegación', P.ZONA, d.zona)}
+        ${campoInput('fecha_hora', 'Fecha y hora', 'datetime-local', d.fecha_hora)}
         ${campoLista('empresa_inspeccionada', 'Empresa inspeccionada', P.EMPRESA, d.empresa_inspeccionada)}
         <div class="fila-2">
           ${campoLista('area', 'Área', P.AREA, d.area)}
           ${campoLista('mandante', 'Mandante', P.MANDANTE, d.mandante)}
         </div>
         ${campoInput('n_oo_permiso', 'N° OO / Permiso', 'text', d.n_oo_permiso)}
-        ${campoTexto('faena_actividad', 'Faena y/o actividad', d.faena_actividad, true)}
+        ${campoTexto('faena_actividad', 'Faena y/o actividad', d.faena_actividad)}
       </div>
       <div class="tarjeta">
-        ${campoTexto('localizacion', 'Localización de trabajo', d.localizacion, true)}
+        ${campoTexto('localizacion', 'Localización de trabajo', d.localizacion)}
         <button type="button" class="btn btn-sec btn-bloque" data-accion="ubicacion" style="margin-top:10px">${ICON.pin} Usar mi ubicación</button>
         ${d.lat !== '' && d.lat !== null && d.lat !== undefined ? `<p class="coords">GPS: ${esc(d.lat)}, ${esc(d.lng)}</p>` : ''}
       </div>
       <div class="tarjeta">
         <div class="campo${cls('jefe')}">
-          <span class="lbl">Jefe de faena <span class="req">*</span></span>
+          <span class="lbl">Jefe de faena</span>
           <button type="button" class="picker-btn" data-accion="elegir-jefe">${jefe}</button>
           ${err('jefe')}
         </div>
@@ -677,7 +666,7 @@
     }).join('') : '<div class="tarjeta vacio">Sin hallazgos: ningún ítem quedó marcado NO.</div>';
     const nombres = (estado.cat.trabajadores || []).map((t) => `<option value="${esc([t.nombre, t.apellido].filter(Boolean).join(' '))}">`).join('');
     return `
-      <p class="ayuda">Todo ítem marcado NO debe registrarse con su acción correctiva, responsable y plazo.</p>
+      <p class="ayuda">Para cada ítem marcado NO se recomienda registrar la acción correctiva, el responsable y el plazo.</p>
       ${tarjetas}
       <div class="tarjeta">
         ${campoTexto('observaciones', 'Observaciones generales', r.datos.observaciones)}
@@ -691,7 +680,7 @@
     const ctrl = tipo === 'textarea'
       ? `<textarea id="${id}" data-acc="${n}|${k}" rows="2">${esc(val)}</textarea>`
       : `<input id="${id}" type="${tipo}" data-acc="${n}|${k}" value="${esc(val)}"${k === 'responsable' ? ' list="dl-trab" autocomplete="off"' : ''}${tipo === 'date' ? ` min="${hoyISO()}"` : ''}>`;
-    return `<div class="campo${cls(key)}"><label class="lbl" for="${id}">${esc(label)} <span class="req">*</span></label>${ctrl}${err(key)}</div>`;
+    return `<div class="campo${cls(key)}"><label class="lbl" for="${id}">${esc(label)}</label>${ctrl}${err(key)}</div>`;
   }
 
   // ---------- Paso 4: Fotos
@@ -915,45 +904,24 @@
     cambio({ soloArchivos: true });
   }
 
-  // ---------- Validación
-  function validarPaso(n, r) {
-    const e = {};
+  // ---------- Datos sin completar (solo aviso: ningún campo es obligatorio)
+  function sinCompletar(r) {
     const d = r.datos;
-    if (n === 1) {
-      if (!String(d.zona || '').trim()) e.zona = 'Indica la zona o delegación';
-      if (!d.fecha_hora || !parseLocal(d.fecha_hora)) e.fecha_hora = 'Indica la fecha y hora';
-      if (!String(d.faena_actividad || '').trim()) e.faena_actividad = 'Describe la faena y/o actividad';
-      if (!String(d.localizacion || '').trim()) e.localizacion = 'Indica la localización de trabajo';
-      if (!d.jefe_faena_nombre) e.jefe = 'Selecciona el jefe de faena';
-      else if (d.jefe_faena_rut && !rutValido(d.jefe_faena_rut)) e.jefe = 'El RUT del jefe de faena no es válido';
-    }
-    if (n === 2) {
-      const f = (estado.cat.items || []).filter((i) => !r.respuestas[i.n_item]).map((i) => i.n_item);
-      if (f.length) e._items = f;
-    }
-    if (n === 3) {
-      itemsNo(r).forEach((i) => {
-        const a = r.acciones[i.n_item] || {};
-        ['hallazgo', 'accion_correctiva', 'responsable', 'plazo'].forEach((k) => {
-          if (!String(a[k] || '').trim()) e[`acc-${i.n_item}-${k}`] = 'Obligatorio';
-        });
-      });
-    }
-    if (n === 5) {
-      if (!r.firmas.visita) e.firma_visita = 'Falta la firma del responsable de la visita';
-      if (!r.firmas.faena) e.firma_faena = 'Falta la firma del jefe de faena';
-    }
-    return e;
-  }
-
-  function irAlPrimerError(e) {
-    const n = Object.keys(e).length;
-    if (e._items) toast(`Faltan ${e._items.length} ítem${e._items.length > 1 ? 's' : ''} por responder`);
-    else toast(n === 1 ? 'Revisa el campo marcado' : `Revisa los ${n} campos marcados`);
-    requestAnimationFrame(() => {
-      const el = document.querySelector('.campo.error, .item.falta, .tarjeta.error');
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    });
+    const out = [];
+    if (!String(d.zona || '').trim()) out.push('Zona / Delegación');
+    if (!String(d.faena_actividad || '').trim()) out.push('Faena y/o actividad');
+    if (!String(d.localizacion || '').trim()) out.push('Localización');
+    if (!d.jefe_faena_nombre) out.push('Jefe de faena');
+    const sinResp = (estado.cat.items || []).filter((i) => !r.respuestas[i.n_item]).length;
+    if (sinResp) out.push(`${sinResp} ítem${sinResp > 1 ? 's' : ''} sin responder`);
+    const hallazgos = itemsNo(r).filter((i) => {
+      const a = r.acciones[i.n_item] || {};
+      return ['hallazgo', 'accion_correctiva', 'responsable', 'plazo'].some((k) => !String(a[k] || '').trim());
+    }).length;
+    if (hallazgos) out.push(`${hallazgos} hallazgo${hallazgos > 1 ? 's' : ''} incompleto${hallazgos > 1 ? 's' : ''}`);
+    if (!r.firmas.visita) out.push('Firma del responsable de la visita');
+    if (!r.firmas.faena) out.push('Firma del jefe de faena');
+    return out;
   }
 
   // ---------- Guardado local
@@ -981,18 +949,9 @@
   // ---------- Finalizar
   async function finalizar(btn) {
     const r = estado.actual;
-    for (let k = 1; k <= 5; k++) {
-      if (k === 4) continue;
-      const e = validarPaso(k, r);
-      if (Object.keys(e).length) {
-        estado.errores = e;
-        if (k !== r.paso) { r.paso = k; history.replaceState(null, '', `#/ids/${r.client_id}/${k}`); }
-        renderWizard({ mantenerScroll: k === 5 });
-        irAlPrimerError(e);
-        return;
-      }
-    }
-    if (!confirm('¿Finalizar la IDS?\n\nUna vez finalizada no se puede editar.')) return;
+    const faltan = sinCompletar(r);
+    const aviso = faltan.length ? `\n\nQuedará sin completar:\n• ${faltan.join('\n• ')}` : '';
+    if (!confirm(`¿Finalizar la IDS?${aviso}\n\nUna vez finalizada no se puede editar.`)) return;
     btn.disabled = true;
     r.finalizar_solicitado = true;
     r.error = '';
@@ -1734,7 +1693,7 @@
     body.innerHTML = `
       <form style="padding:16px" id="f-manual" novalidate>
         <div class="campo"><label class="lbl" for="m-nombre">Nombre y apellido <span class="req">*</span></label><input id="m-nombre" type="text" autocomplete="off"></div>
-        <div class="campo"><label class="lbl" for="m-rut">RUT <span class="req">*</span></label><input id="m-rut" type="text" inputmode="text" placeholder="12.345.678-9" autocomplete="off"></div>
+        <div class="campo"><label class="lbl" for="m-rut">RUT (opcional)</label><input id="m-rut" type="text" inputmode="text" placeholder="12.345.678-9" autocomplete="off"></div>
         <p class="msg-error" id="m-err"></p>
         <button class="btn btn-primario btn-bloque" type="submit">Usar estos datos</button>
       </form>`;
@@ -1746,8 +1705,8 @@
       const r = rut.value.trim();
       const em = body.querySelector('#m-err');
       if (!nombre) { em.textContent = 'Ingresa el nombre'; return; }
-      if (!rutValido(r)) { em.textContent = 'RUT inválido: revisa el dígito verificador'; return; }
-      o.alListo([{ cod: '', nombre, apellido: '', rut: fmtRut(r), label: nombre }]);
+      if (r && !rutValido(r)) { em.textContent = 'RUT inválido: revisa el dígito verificador (o déjalo en blanco)'; return; }
+      o.alListo([{ cod: '', nombre, apellido: '', rut: r ? fmtRut(r) : '', label: nombre }]);
       cerrarModal();
     });
     body.querySelector('#m-nombre').focus();
