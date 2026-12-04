@@ -29,7 +29,8 @@
     camara: svg('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', 2.2),
     basura: svg('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>', 2.2),
     pin: svg('<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>', 2.2),
-    buscar: svg('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>', 2.4)
+    buscar: svg('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>', 2.4),
+    editar: svg('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>', 2.2)
   };
 
   // ==========================================================================
@@ -951,7 +952,7 @@
     const r = estado.actual;
     const faltan = sinCompletar(r);
     const aviso = faltan.length ? `\n\nQuedará sin completar:\n• ${faltan.join('\n• ')}` : '';
-    if (!confirm(`¿Finalizar la IDS?${aviso}\n\nUna vez finalizada no se puede editar.`)) return;
+    if (!confirm(`¿Finalizar la IDS?${aviso}`)) return;
     btn.disabled = true;
     r.finalizar_solicitado = true;
     r.error = '';
@@ -1044,6 +1045,7 @@
       cuerpo: `
         ${aviso}
         ${finalizada || pendiente ? `<div class="tarjeta pdf-card"><h2 class="tarjeta-titulo">Informe PDF</h2><div id="pdf-zona">${htmlPdf()}</div></div>` : ''}
+        ${finalizada && !pendiente ? `<button class="btn btn-sec btn-bloque" style="margin-bottom:14px" data-accion="reabrir" data-cid="${esc(cid)}">${ICON.editar} Editar IDS</button>` : ''}
         <div class="kpis">
           <div class="kpi si"><div class="kpi-num">${esc(t.total_si)}</div><div class="kpi-lbl">Ítems SÍ</div></div>
           <div class="kpi no"><div class="kpi-num">${esc(t.total_no)}</div><div class="kpi-lbl">Ítems NO</div></div>
@@ -1084,7 +1086,6 @@
           <h2 class="h-seccion">Administrador</h2>
           <div class="tarjeta botones-col">
             <button class="btn btn-sec btn-bloque" data-accion="pdf-regenerar" data-cid="${esc(cid)}">Regenerar PDF</button>
-            <button class="btn btn-sec btn-bloque btn-peligro" data-accion="reabrir" data-cid="${esc(cid)}">Reabrir IDS (volver a borrador)</button>
           </div>` : ''}`
     });
 
@@ -1174,15 +1175,16 @@
   }
 
   async function reabrirIds(cid) {
-    if (!navigator.onLine) { toast('Reabrir requiere conexión'); return; }
-    const motivo = (prompt('Motivo de la reapertura (queda registrado en el LOG):') || '').trim();
-    if (!motivo) return;
+    if (!navigator.onLine) { toast('Editar una IDS finalizada requiere conexión'); return; }
+    const resp = prompt('Editar IDS\n\nLa IDS vuelve a borrador. Al finalizarla de nuevo conserva su N° y se genera un PDF nuevo.\n\nMotivo del cambio (opcional):', '');
+    if (resp === null) return; // canceló
+    const motivo = resp.trim();
     try {
       await api('ids_reabrir', { client_id: cid, motivo });
       await olvidarLocal(cid);
       const sv = estado.listaServidor.find((x) => x.client_id === cid);
       if (sv) { sv.estado = 'BORRADOR'; sv.pdf_url = ''; await DB.put('kv', estado.listaServidor, 'lista_servidor'); }
-      toast('IDS reabierta como borrador');
+      toast('IDS lista para editar');
       location.hash = `#/ids/${cid}`;
     } catch (e) { toast(e.message, 5000); }
   }
