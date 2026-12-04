@@ -307,7 +307,7 @@
         <p class="sub">Inspección de seguridad en terreno · YUVAL SpA</p>
         <form class="login-form tarjeta" id="form-login" autocomplete="on" novalidate>
           <div class="campo">
-            <label class="lbl" for="l-usuario">Usuario</label>
+            <label class="lbl" for="l-usuario">Usuario o RUT</label>
             <input id="l-usuario" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" value="${esc(estado.usuario ? estado.usuario.usuario : '')}" required>
           </div>
           <div class="campo">
