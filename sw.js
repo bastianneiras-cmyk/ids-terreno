@@ -1,6 +1,6 @@
 /* Service worker · APP IDS EN TERRENO · YUVAL SpA
  * Cambia VERSION en cada publicación para forzar la actualización en los celulares. */
-const VERSION = 'ids-v1.1.3';
+const VERSION = 'ids-v1.1.4';
 const FUENTES = 'ids-fuentes-v1';
 const SHELL = [
   './',

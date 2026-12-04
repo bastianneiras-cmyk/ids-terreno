@@ -454,7 +454,7 @@
         area: '', mandante: '', n_oo_permiso: '', faena_actividad: '', localizacion: '', lat: '', lng: '',
         jefe_faena_cod: '', jefe_faena_nombre: '', jefe_faena_rut: '', colaboradores: [], observaciones: ''
       },
-      respuestas: {}, acciones: {}, fotos: [], firmas: { visita: null, faena: null },
+      respuestas: {}, hallazgos: [], fotos: [], firmas: { visita: null, faena: null },
       responsable: { nombre: u.nombre, rut: u.rut }
     };
     await DB.put('ids', r);
@@ -649,39 +649,102 @@
     return (estado.cat.items || []).filter((i) => r.respuestas[i.n_item] === 'NO');
   }
 
+  function maxHallazgos() { return (estado.cat && estado.cat.config && estado.cat.config.max_hallazgos) || 500; }
+
+  /**
+   * Hallazgos = lista libre [{id, n_item ('' = sin ítem), hallazgo, accion_correctiva, responsable, plazo}].
+   * Varios por ítem y también sin ítem. Convierte el formato antiguo (r.acciones: uno por ítem NO).
+   */
+  function asegurarHallazgos(r) {
+    if (Array.isArray(r.hallazgos)) return r.hallazgos;
+    const acc = r.acciones || {};
+    r.hallazgos = Object.keys(acc).filter((n) => r.respuestas && r.respuestas[n] === 'NO')
+      .sort((a, b) => a - b)
+      .map((n) => ({
+        id: uuid(), n_item: Number(n), hallazgo: acc[n].hallazgo || '', accion_correctiva: acc[n].accion_correctiva || '',
+        responsable: acc[n].responsable || '', plazo: acc[n].plazo || ''
+      }))
+      .filter((h) => h.hallazgo || h.accion_correctiva || h.responsable || h.plazo);
+    delete r.acciones;
+    return r.hallazgos;
+  }
+
+  function hallazgoVacio(h) { return !h.hallazgo && !h.accion_correctiva && !h.responsable && !h.plazo; }
+
   function paso3(r) {
-    const nos = itemsNo(r);
-    const tarjetas = nos.length ? nos.map((i) => {
-      const a = r.acciones[i.n_item] || {};
-      const n = i.n_item;
-      return `
-        <div class="tarjeta hallazgo" id="h-${n}">
-          <p class="item-txt"><span class="badge-no">NO</span> <b>${n}</b> ${esc(i.item)}</p>
-          ${campoAccion(n, 'hallazgo', 'Hallazgo / desviación', 'textarea', a.hallazgo)}
-          ${campoAccion(n, 'accion_correctiva', 'Acción correctiva', 'textarea', a.accion_correctiva)}
-          <div class="fila-2">
-            ${campoAccion(n, 'responsable', 'Responsable', 'text', a.responsable)}
-            ${campoAccion(n, 'plazo', 'Plazo', 'date', a.plazo)}
-          </div>
-        </div>`;
-    }).join('') : '<div class="tarjeta vacio">Sin hallazgos: ningún ítem quedó marcado NO.</div>';
+    const hs = asegurarHallazgos(r);
+    const items = estado.cat.items || [];
+    const sinHallazgo = itemsNo(r).filter((i) => !hs.some((h) => h.n_item === i.n_item));
+    const lleno = hs.length >= maxHallazgos();
+    const corto = (t) => (t.length > 55 ? t.slice(0, 54) + '…' : t);
+    const opciones = (sel) => `<option value="">— Sin ítem (hallazgo general) —</option>` + items.map((i) =>
+      `<option value="${i.n_item}"${sel === i.n_item ? ' selected' : ''}>${i.n_item}. ${esc(corto(i.item))}${r.respuestas[i.n_item] === 'NO' ? ' · NO' : ''}</option>`).join('');
+    const pendientes = sinHallazgo.length ? `
+      <div class="tarjeta">
+        <h3 class="tarjeta-titulo">Ítems marcados NO sin hallazgo</h3>
+        <div class="chips">${sinHallazgo.map((i) => `<button type="button" class="btn btn-sec btn-sm" data-accion="hallazgo-agregar" data-item="${i.n_item}"${lleno ? ' disabled' : ''}>${ICON.mas} Ítem ${i.n_item}</button>`).join('')}</div>
+      </div>` : '';
+    const tarjetas = hs.map((h, idx) => `
+      <div class="tarjeta hallazgo" id="h-${h.id}">
+        <div class="foto-head"><span>HALLAZGO ${idx + 1}</span>
+          <button type="button" class="btn-icon" data-accion="hallazgo-borrar" data-id="${h.id}" aria-label="Eliminar hallazgo ${idx + 1}">${ICON.basura}</button></div>
+        <div class="campo"><label class="lbl" for="hz-${h.id}-n_item">Ítem relacionado (opcional)</label>
+          <select id="hz-${h.id}-n_item" data-hz="${h.id}|n_item">${opciones(h.n_item)}</select></div>
+        ${campoHallazgo(h, 'hallazgo', 'Hallazgo / desviación', 'textarea')}
+        ${campoHallazgo(h, 'accion_correctiva', 'Acción correctiva', 'textarea')}
+        <div class="fila-2">
+          ${campoHallazgo(h, 'responsable', 'Responsable', 'text')}
+          ${campoHallazgo(h, 'plazo', 'Plazo', 'date')}
+        </div>
+        <button type="button" class="btn btn-sec btn-sm" data-accion="hallazgo-agregar" data-item="${h.n_item}" data-despues="${h.id}"${lleno ? ' disabled' : ''}>${ICON.mas} ${h.n_item !== '' ? `Otro hallazgo para el ítem ${h.n_item}` : 'Otro hallazgo general'}</button>
+      </div>`).join('');
     const nombres = (estado.cat.trabajadores || []).map((t) => `<option value="${esc([t.nombre, t.apellido].filter(Boolean).join(' '))}">`).join('');
     return `
-      <p class="ayuda">Para cada ítem marcado NO se recomienda registrar la acción correctiva, el responsable y el plazo.</p>
-      ${tarjetas}
+      <p class="ayuda">Registra cada hallazgo con su acción correctiva, responsable y plazo. Puedes agregar varios por ítem
+        y también hallazgos sin ítem asociado.</p>
+      ${pendientes}
+      ${tarjetas || '<div class="tarjeta vacio">Aún no hay hallazgos registrados.</div>'}
+      <button type="button" class="btn btn-primario btn-bloque" data-accion="hallazgo-agregar" data-item=""${lleno ? ' disabled' : ''} style="margin:4px 0 14px">${ICON.mas} Agregar hallazgo</button>
+      <p class="ayuda" style="margin-top:-6px">${hs.length} hallazgo${hs.length === 1 ? '' : 's'}${lleno ? ` · máximo ${maxHallazgos()} por informe` : ''}</p>
       <div class="tarjeta">
         ${campoTexto('observaciones', 'Observaciones generales', r.datos.observaciones)}
       </div>
       <datalist id="dl-trab">${nombres}</datalist>`;
   }
 
-  function campoAccion(n, k, label, tipo, val) {
-    const key = `acc-${n}-${k}`;
-    const id = `f-${key}`;
+  function campoHallazgo(h, k, label, tipo) {
+    const id = `hz-${h.id}-${k}`;
+    const val = h[k] || '';
     const ctrl = tipo === 'textarea'
-      ? `<textarea id="${id}" data-acc="${n}|${k}" rows="2">${esc(val)}</textarea>`
-      : `<input id="${id}" type="${tipo}" data-acc="${n}|${k}" value="${esc(val)}"${k === 'responsable' ? ' list="dl-trab" autocomplete="off"' : ''}${tipo === 'date' ? ` min="${hoyISO()}"` : ''}>`;
-    return `<div class="campo${cls(key)}"><label class="lbl" for="${id}">${esc(label)}</label>${ctrl}${err(key)}</div>`;
+      ? `<textarea id="${id}" data-hz="${h.id}|${k}" rows="2" maxlength="500">${esc(val)}</textarea>`
+      : `<input id="${id}" type="${tipo}" data-hz="${h.id}|${k}" value="${esc(val)}"${k === 'responsable' ? ' list="dl-trab" autocomplete="off" maxlength="150"' : ''}>`;
+    return `<div class="campo"><label class="lbl" for="${id}">${esc(label)}</label>${ctrl}</div>`;
+  }
+
+  function agregarHallazgo(el) {
+    const r = estado.actual;
+    const hs = asegurarHallazgos(r);
+    if (hs.length >= maxHallazgos()) { toast(`Máximo ${maxHallazgos()} hallazgos por informe`); return; }
+    const h = { id: uuid(), n_item: el.dataset.item ? Number(el.dataset.item) : '', hallazgo: '', accion_correctiva: '', responsable: '', plazo: '' };
+    const i = el.dataset.despues ? hs.findIndex((x) => x.id === el.dataset.despues) : -1;
+    if (i >= 0) hs.splice(i + 1, 0, h); else hs.push(h);
+    cambio();
+    renderWizard({ mantenerScroll: true });
+    requestAnimationFrame(() => {
+      const t = document.getElementById(`hz-${h.id}-hallazgo`);
+      if (t) { t.scrollIntoView({ behavior: 'smooth', block: 'center' }); t.focus({ preventScroll: true }); }
+    });
+  }
+
+  function borrarHallazgo(id) {
+    const r = estado.actual;
+    const hs = asegurarHallazgos(r);
+    const i = hs.findIndex((x) => x.id === id);
+    if (i < 0) return;
+    if (!hallazgoVacio(hs[i]) && !confirm(`¿Eliminar el hallazgo ${i + 1}?`)) return;
+    hs.splice(i, 1);
+    cambio();
+    renderWizard({ mantenerScroll: true });
   }
 
   // ---------- Paso 4: Fotos
@@ -915,10 +978,11 @@
     if (!d.jefe_faena_nombre) out.push('Jefe de faena');
     const sinResp = (estado.cat.items || []).filter((i) => !r.respuestas[i.n_item]).length;
     if (sinResp) out.push(`${sinResp} ítem${sinResp > 1 ? 's' : ''} sin responder`);
-    const hallazgos = itemsNo(r).filter((i) => {
-      const a = r.acciones[i.n_item] || {};
-      return ['hallazgo', 'accion_correctiva', 'responsable', 'plazo'].some((k) => !String(a[k] || '').trim());
-    }).length;
+    const hs = asegurarHallazgos(r);
+    const noSinHz = itemsNo(r).filter((i) => !hs.some((h) => h.n_item === i.n_item)).length;
+    if (noSinHz) out.push(`${noSinHz} ítem${noSinHz > 1 ? 's' : ''} NO sin hallazgo`);
+    const hallazgos = hs.filter((h) => !hallazgoVacio(h) &&
+      ['hallazgo', 'accion_correctiva', 'responsable', 'plazo'].some((k) => !String(h[k] || '').trim())).length;
     if (hallazgos) out.push(`${hallazgos} hallazgo${hallazgos > 1 ? 's' : ''} incompleto${hallazgos > 1 ? 's' : ''}`);
     if (!r.firmas.visita) out.push('Firma del responsable de la visita');
     if (!r.firmas.faena) out.push('Firma del jefe de faena');
@@ -1019,12 +1083,11 @@
       const it = estado.cat && estado.cat.items ? estado.cat.items.find((y) => Number(y.n_item) === n) : null;
       return it ? it.item : '';
     };
+    const numItem = (v) => (v === '' || v === null || v === undefined ? '' : Number(v));
     const acciones = det
-      ? det.acciones.map((a) => ({ n: Number(a.n_item), hallazgo: a.hallazgo, accion: a.accion_correctiva, responsable: a.responsable, plazo: a.plazo }))
-      : r ? Object.keys(r.respuestas || {}).filter((n) => r.respuestas[n] === 'NO').map(Number).sort((a, b) => a - b).map((n) => {
-        const a = r.acciones[n] || {};
-        return { n, hallazgo: a.hallazgo, accion: a.accion_correctiva, responsable: a.responsable, plazo: a.plazo };
-      }) : null;
+      ? det.acciones.map((a) => ({ n: numItem(a.n_item), hallazgo: a.hallazgo, accion: a.accion_correctiva, responsable: a.responsable, plazo: a.plazo }))
+      : r ? asegurarHallazgos(r).filter((h) => !hallazgoVacio(h)).map((h) => ({ n: numItem(h.n_item), hallazgo: h.hallazgo, accion: h.accion_correctiva, responsable: h.responsable, plazo: h.plazo }))
+        : null;
     const nFotos = det ? det.fotos.length : r ? r.fotos.length : null;
 
     let aviso = '';
@@ -1072,14 +1135,14 @@
           <h2 class="h-seccion">Hallazgos y acciones (${acciones.length})</h2>
           ${acciones.length ? acciones.map((a) => `
             <div class="tarjeta hallazgo">
-              <p class="item-txt"><span class="badge-no">NO</span> <b>${a.n}.</b> ${esc(textoItem(a.n))}</p>
+              <p class="item-txt">${a.n === '' ? '<b>Hallazgo general</b> (sin ítem)' : `<b>${a.n}.</b> ${esc(textoItem(a.n))}`}</p>
               <dl class="dl">
                 ${fila('Hallazgo / desviación', a.hallazgo)}
                 ${fila('Acción correctiva', a.accion)}
                 ${fila('Responsable', a.responsable)}
                 ${fila('Plazo', fmtFecha(a.plazo))}
               </dl>
-            </div>`).join('') : '<div class="tarjeta vacio">Sin hallazgos: ningún ítem quedó marcado NO.</div>'}` : ''}
+            </div>`).join('') : '<div class="tarjeta vacio">Sin hallazgos registrados.</div>'}` : ''}
         ${d.observaciones ? `<h2 class="h-seccion">Observaciones</h2><div class="tarjeta texto-largo">${esc(d.observaciones)}</div>` : ''}
         ${nFotos !== null ? `<p class="ayuda" style="margin-top:14px">${nFotos === 1 ? '1 fotografía' : nFotos + ' fotografías'} · firmas en el PDF.</p>` : ''}
         ${esAdmin && finalizada ? `
@@ -1466,6 +1529,8 @@
     atras: () => irPaso(estado.actual.paso - 1),
     siguiente: () => irPaso(estado.actual.paso + 1),
     finalizar: (el) => finalizar(el),
+    'hallazgo-agregar': (el) => agregarHallazgo(el),
+    'hallazgo-borrar': (el) => borrarHallazgo(el.dataset.id),
     resp: (el) => {
       const r = estado.actual;
       const n = Number(el.dataset.n);
@@ -1545,11 +1610,17 @@
       r.datos[el.dataset.campo] = el.value;
       limpiarError(el, el.dataset.campo);
       cambio();
-    } else if (el.dataset.acc) {
-      const [n, k] = el.dataset.acc.split('|');
-      r.acciones[n] = r.acciones[n] || {};
-      r.acciones[n][k] = el.value;
-      limpiarError(el, `acc-${n}-${k}`);
+    } else if (el.dataset.hz) {
+      const [id, k] = el.dataset.hz.split('|');
+      const h = asegurarHallazgos(r).find((x) => x.id === id);
+      if (!h) return;
+      if (k === 'n_item') {
+        h.n_item = el.value ? Number(el.value) : '';
+        cambio();
+        renderWizard({ mantenerScroll: true }); // actualiza "ítems NO sin hallazgo" y el botón "Otro hallazgo…"
+        return;
+      }
+      h[k] = el.value;
       cambio();
     } else if (el.dataset.foto) {
       const [n, k] = el.dataset.foto.split('|');
@@ -1825,9 +1896,9 @@
       firma_visita_fecha: r.firmas.visita ? r.firmas.visita.fecha : '',
       firma_faena_fecha: r.firmas.faena ? r.firmas.faena.fecha : '',
       respuestas: Object.keys(r.respuestas).map((n) => ({ n_item: Number(n), respuesta: r.respuestas[n] })),
-      acciones: Object.keys(r.acciones).filter((n) => r.respuestas[n] === 'NO').map((n) => ({
-        n_item: Number(n), hallazgo: r.acciones[n].hallazgo || '', accion_correctiva: r.acciones[n].accion_correctiva || '',
-        responsable: r.acciones[n].responsable || '', plazo: r.acciones[n].plazo || '', estado: 'ABIERTA'
+      acciones: asegurarHallazgos(r).filter((h) => !hallazgoVacio(h)).map((h) => ({
+        n_item: h.n_item === '' ? '' : Number(h.n_item), hallazgo: h.hallazgo || '', accion_correctiva: h.accion_correctiva || '',
+        responsable: h.responsable || '', plazo: h.plazo || '', estado: 'ABIERTA'
       }))
     };
   }
@@ -1977,13 +2048,11 @@
       if (s.estado === 'FINALIZADA') { location.hash = `#/detalle/${cid}`; return null; }
       const respuestas = {};
       d.respuestas.forEach((x) => { respuestas[Number(x.n_item)] = x.respuesta; });
-      const acciones = {};
-      d.acciones.forEach((x) => {
-        acciones[Number(x.n_item)] = {
-          hallazgo: x.hallazgo || '', accion_correctiva: x.accion_correctiva || '', responsable: x.responsable || '',
-          plazo: x.plazo ? String(x.plazo).slice(0, 10) : ''
-        };
-      });
+      const hallazgos = d.acciones.map((x) => ({
+        id: uuid(), n_item: x.n_item === '' || x.n_item === null ? '' : Number(x.n_item),
+        hallazgo: x.hallazgo || '', accion_correctiva: x.accion_correctiva || '', responsable: x.responsable || '',
+        plazo: x.plazo ? String(x.plazo).slice(0, 10) : ''
+      }));
       const r = {
         client_id: cid, creado_por: s.creado_por, dueno_local: estado.usuario.usuario,
         creado_en: s.creado_en, actualizado_en: s.actualizado_en || new Date().toISOString(),
@@ -1996,7 +2065,7 @@
           colaboradores: String(s.colaboradores || '').split(',').map((x) => x.trim()).filter(Boolean).map((n) => ({ cod: '', nombre: n, rut: '' })),
           observaciones: s.observaciones || ''
         },
-        respuestas, acciones,
+        respuestas, hallazgos,
         fotos: d.fotos.map((f) => ({
           n_foto: Number(f.n_foto), n_item: f.n_item === '' ? '' : Number(f.n_item), descripcion: f.descripcion || '',
           rev: 1, rev_img: 1, tiene_local: false
